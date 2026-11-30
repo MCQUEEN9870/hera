@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
     <meta name="robots" content="noindex,nofollow">
@@ -1119,6 +1119,186 @@
             border: none;
             font-size: 24px;
             cursor: pointer;
+        }
+
+        /* Camera Capture Modal */
+        .camera-capture-modal {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(0, 0, 0, 0.85);
+            z-index: 1050;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .camera-capture-modal.active {
+            display: flex;
+        }
+
+        .camera-capture-content {
+            background-color: #1a1a1a;
+            color: #ffffff;
+            width: 92%;
+            max-width: 480px;
+            border-radius: 12px;
+            overflow: hidden;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+            display: flex;
+            flex-direction: column;
+        }
+
+        .camera-capture-header {
+            padding: 14px 18px;
+            background: linear-gradient(135deg, #007BFF, #22568f);
+            color: white;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .camera-capture-header h3 {
+            margin: 0;
+            font-size: 17px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .camera-capture-header .close-modal {
+            cursor: pointer;
+            font-size: 22px;
+            color: #fff;
+            transition: transform 0.2s ease;
+        }
+
+        .camera-capture-header .close-modal:hover {
+            transform: scale(1.2);
+        }
+
+        .camera-capture-body {
+            padding: 16px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 16px;
+            background: #111;
+        }
+
+        .camera-viewfinder-container {
+            position: relative;
+            width: 100%;
+            aspect-ratio: 4 / 3;
+            max-height: 340px;
+            background: #000;
+            border-radius: 10px;
+            overflow: hidden;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border: 2px solid #333;
+        }
+
+        .camera-viewfinder-container video {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+        }
+
+        .camera-viewfinder-container video.user-facing {
+            transform: scaleX(-1);
+        }
+
+        .camera-loading-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(0, 0, 0, 0.75);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 10px;
+            color: #fff;
+            font-size: 14px;
+        }
+
+        .camera-loading-overlay i {
+            font-size: 28px;
+            color: #007BFF;
+        }
+
+        .camera-controls {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 25px;
+            width: 100%;
+            padding: 8px 0;
+        }
+
+        .camera-control-btn {
+            background: rgba(255, 255, 255, 0.15);
+            border: none;
+            color: #fff;
+            width: 44px;
+            height: 44px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 18px;
+            cursor: pointer;
+            transition: background 0.2s, transform 0.2s;
+        }
+
+        .camera-control-btn:hover {
+            background: rgba(255, 255, 255, 0.25);
+            transform: scale(1.08);
+        }
+
+        .camera-capture-shutter {
+            width: 66px;
+            height: 66px;
+            border-radius: 50%;
+            background: transparent;
+            border: 4px solid #fff;
+            padding: 3px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: transform 0.15s ease;
+        }
+
+        .camera-capture-shutter:hover {
+            transform: scale(1.05);
+        }
+
+        .camera-capture-shutter:active {
+            transform: scale(0.92);
+        }
+
+        .camera-capture-shutter-inner {
+            width: 100%;
+            height: 100%;
+            border-radius: 50%;
+            background: #007BFF;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: #fff;
+            font-size: 22px;
+            transition: background 0.2s ease;
+        }
+
+        .camera-capture-shutter:hover .camera-capture-shutter-inner {
+            background: #0056b3;
         }
 
         /* Responsive Adjustments */
@@ -2541,8 +2721,43 @@
         </div>
     </div>
 
-    <!-- Hidden File Input for Photo Upload -->
+    <!-- Hidden File Input for Photo Upload (Gallery) -->
     <input type="file" id="photoFileInput" accept="image/*" hidden>
+    <!-- Hidden File Input for Camera Fallback -->
+    <input type="file" id="cameraFileInput" accept="image/*" capture="user" hidden>
+
+    <!-- Camera Capture Modal -->
+    <div class="camera-capture-modal" id="cameraCaptureModal">
+        <div class="camera-capture-content">
+            <div class="camera-capture-header">
+                <h3><i class="fas fa-camera"></i> Take Profile Photo</h3>
+                <span class="close-modal" id="closeCameraModal">&times;</span>
+            </div>
+            <div class="camera-capture-body">
+                <div class="camera-viewfinder-container">
+                    <video id="cameraVideo" autoplay playsinline muted></video>
+                    <div class="camera-loading-overlay" id="cameraLoadingOverlay">
+                        <i class="fas fa-spinner fa-spin"></i>
+                        <span>Starting camera...</span>
+                    </div>
+                    <canvas id="cameraCanvas" style="display: none;"></canvas>
+                </div>
+                <div class="camera-controls">
+                    <button type="button" class="camera-control-btn" id="switchCameraBtn" title="Switch Camera" style="display: none;">
+                        <i class="fas fa-sync-alt"></i>
+                    </button>
+                    <button type="button" class="camera-capture-shutter" id="capturePhotoBtn" title="Take Photo">
+                        <div class="camera-capture-shutter-inner">
+                            <i class="fas fa-camera"></i>
+                        </div>
+                    </button>
+                    <button type="button" class="camera-control-btn" id="cancelCameraBtn" title="Cancel">
+                        <i class="fas fa-times"></i>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
 
     <!-- Profile Photo Viewer -->
     <div class="profile-photo-viewer" id="profilePhotoViewer">

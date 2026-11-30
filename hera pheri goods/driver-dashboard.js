@@ -3466,6 +3466,7 @@ document.addEventListener('DOMContentLoaded', function() {
         const cameraBtnOption = document.getElementById('cameraBtnOption');
         const galleryBtnOption = document.getElementById('galleryBtnOption');
         const photoFileInput = document.getElementById('photoFileInput');
+        const cameraFileInput = document.getElementById('cameraFileInput');
         const photoPreview = document.getElementById('photoPreview');
         const savePhotoBtn = document.getElementById('savePhotoBtn');
         const removePhotoBtn = document.getElementById('removePhotoBtn');
@@ -3473,7 +3474,119 @@ document.addEventListener('DOMContentLoaded', function() {
         const removeProfilePhoto = document.getElementById('removeProfilePhoto');
         const viewerPhoto = document.getElementById('viewerPhoto');
 
+        // Camera modal elements
+        const cameraModal = document.getElementById('cameraCaptureModal');
+        const closeCameraModal = document.getElementById('closeCameraModal');
+        const cancelCameraBtn = document.getElementById('cancelCameraBtn');
+        const cameraVideo = document.getElementById('cameraVideo');
+        const cameraCanvas = document.getElementById('cameraCanvas');
+        const cameraLoadingOverlay = document.getElementById('cameraLoadingOverlay');
+        const capturePhotoBtn = document.getElementById('capturePhotoBtn');
+        const switchCameraBtn = document.getElementById('switchCameraBtn');
+
         let currentPhotoFile = null;
+        let cameraStream = null;
+        let currentFacingMode = 'user';
+
+        // Stop camera video stream
+        function stopCameraStream() {
+            if (cameraStream) {
+                cameraStream.getTracks().forEach(track => {
+                    try { track.stop(); } catch (_e) {}
+                });
+                cameraStream = null;
+            }
+            if (cameraVideo) {
+                cameraVideo.srcObject = null;
+            }
+        }
+
+        // Close camera modal
+        function closeCamera() {
+            stopCameraStream();
+            if (cameraModal) {
+                cameraModal.classList.remove('active');
+            }
+            if (photoModal) {
+                photoModal.classList.add('active');
+            }
+        }
+
+        // Start live camera stream
+        async function startCamera(facingMode = 'user') {
+            currentFacingMode = facingMode;
+            if (cameraLoadingOverlay) {
+                cameraLoadingOverlay.style.display = 'flex';
+                cameraLoadingOverlay.innerHTML = '<i class="fas fa-spinner fa-spin"></i><span>Starting camera...</span>';
+            }
+            if (cameraVideo) {
+                if (facingMode === 'user') {
+                    cameraVideo.classList.add('user-facing');
+                } else {
+                    cameraVideo.classList.remove('user-facing');
+                }
+            }
+
+            stopCameraStream();
+
+            try {
+                if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+                    throw new Error('getUserMedia not supported in this browser environment');
+                }
+
+                let stream = null;
+                try {
+                    stream = await navigator.mediaDevices.getUserMedia({
+                        video: {
+                            facingMode: { ideal: facingMode },
+                            width: { ideal: 1280 },
+                            height: { ideal: 960 }
+                        },
+                        audio: false
+                    });
+                } catch (_fallbackErr) {
+                    stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+                }
+
+                cameraStream = stream;
+                if (cameraVideo) {
+                    cameraVideo.srcObject = stream;
+                    await cameraVideo.play();
+                }
+
+                if (cameraLoadingOverlay) {
+                    cameraLoadingOverlay.style.display = 'none';
+                }
+
+                // Check for multiple cameras (e.g. mobile front/back)
+                if (navigator.mediaDevices.enumerateDevices && switchCameraBtn) {
+                    try {
+                        const devices = await navigator.mediaDevices.enumerateDevices();
+                        const videoDevices = devices.filter(d => d.kind === 'videoinput');
+                        if (videoDevices.length > 1) {
+                            switchCameraBtn.style.display = 'flex';
+                        } else {
+                            switchCameraBtn.style.display = 'none';
+                        }
+                    } catch (_e) {
+                        switchCameraBtn.style.display = 'none';
+                    }
+                }
+            } catch (error) {
+                console.warn('Camera access failed, falling back to file capture:', error);
+                if (cameraLoadingOverlay) {
+                    cameraLoadingOverlay.style.display = 'none';
+                }
+                closeCamera();
+
+                // Fall back to native camera input (works on mobile devices)
+                if (cameraFileInput) {
+                    cameraFileInput.click();
+                } else {
+                    showAlertModal('Camera Error', 'Could not access camera. Please check camera permissions or select a photo from gallery.', 'OK');
+                }
+            }
+        }
 
         // Open upload modal when clicking on avatar
         userAvatar.addEventListener('click', function() {
@@ -3489,6 +3602,8 @@ document.addEventListener('DOMContentLoaded', function() {
 
         // Close modals
         closeUploadModal.addEventListener('click', function() {
+            stopCameraStream();
+            if (cameraModal) cameraModal.classList.remove('active');
             photoModal.classList.remove('active');
             resetPhotoPreview();
         });
@@ -3497,46 +3612,129 @@ document.addEventListener('DOMContentLoaded', function() {
             photoViewer.classList.remove('active');
         });
 
-        // Camera option (simulated in web)
+        // Camera option - open live camera
         cameraBtnOption.addEventListener('click', function() {
-            // In a real mobile app, this would open the camera
-            // For web demo, we'll just trigger the file input
-            photoFileInput.click();
+            if (navigator.mediaDevices && typeof navigator.mediaDevices.getUserMedia === 'function') {
+                if (cameraModal) {
+                    cameraModal.classList.add('active');
+                }
+                startCamera('user');
+            } else if (cameraFileInput) {
+                cameraFileInput.click();
+            } else {
+                photoFileInput.click();
+            }
         });
 
-        // Gallery option
+        // Gallery option - open file manager/gallery
         galleryBtnOption.addEventListener('click', function() {
             photoFileInput.click();
         });
 
-        // Handle file selection
-        photoFileInput.addEventListener('change', function(e) {
-            if (e.target.files && e.target.files[0]) {
-                const file = e.target.files[0];
-                
-                // Validate file (only images, max 5MB)
-                if (!file.type.match('image.*')) {
-                    showAlertModal('Invalid File', 'Please select an image file', 'OK');
-                    return;
+        // Capture photo from video stream
+        if (capturePhotoBtn) {
+            capturePhotoBtn.addEventListener('click', function() {
+                if (!cameraVideo || !cameraStream) return;
+
+                const videoWidth = cameraVideo.videoWidth || 640;
+                const videoHeight = cameraVideo.videoHeight || 480;
+
+                cameraCanvas.width = videoWidth;
+                cameraCanvas.height = videoHeight;
+                const ctx = cameraCanvas.getContext('2d');
+
+                if (currentFacingMode === 'user') {
+                    // Mirror selfie horizontally to match viewfinder preview
+                    ctx.translate(videoWidth, 0);
+                    ctx.scale(-1, 1);
                 }
-                
-                if (file.size > 5 * 1024 * 1024) {
-                    showAlertModal('File Too Large', 'Image size should be less than 5MB', 'OK');
-                    return;
-                }
-                
-                currentPhotoFile = file;
-                
-                // Preview the image
-                const reader = new FileReader();
-                reader.onload = function(e) {
-                    photoPreview.innerHTML = `<img src="${e.target.result}" alt="Profile Preview">`;
+                ctx.drawImage(cameraVideo, 0, 0, videoWidth, videoHeight);
+
+                cameraCanvas.toBlob(function(blob) {
+                    if (!blob) {
+                        showAlertModal('Error', 'Failed to capture photo. Please try again.', 'OK');
+                        return;
+                    }
+
+                    const capturedFile = new File([blob], `profile-photo-${Date.now()}.jpg`, { type: 'image/jpeg' });
+                    currentPhotoFile = capturedFile;
+
+                    // Update preview with captured image
+                    const dataUrl = cameraCanvas.toDataURL('image/jpeg', 0.9);
+                    photoPreview.innerHTML = `<img src="${dataUrl}" alt="Profile Preview">`;
                     photoPreview.classList.add('has-image');
                     removePhotoBtn.style.display = 'block';
-                };
-                reader.readAsDataURL(file);
+
+                    // Stop camera and close camera modal
+                    stopCameraStream();
+                    if (cameraModal) {
+                        cameraModal.classList.remove('active');
+                    }
+                    if (photoModal) {
+                        photoModal.classList.add('active');
+                    }
+                }, 'image/jpeg', 0.9);
+            });
+        }
+
+        // Switch camera (front/back)
+        if (switchCameraBtn) {
+            switchCameraBtn.addEventListener('click', function() {
+                const nextMode = currentFacingMode === 'user' ? 'environment' : 'user';
+                startCamera(nextMode);
+            });
+        }
+
+        // Cancel / close camera modal
+        if (closeCameraModal) {
+            closeCameraModal.addEventListener('click', closeCamera);
+        }
+        if (cancelCameraBtn) {
+            cancelCameraBtn.addEventListener('click', closeCamera);
+        }
+
+        // Helper to validate and preview selected image file
+        function handleFileSelection(file) {
+            if (!file) return;
+
+            // Validate file (only images, max 5MB)
+            if (!file.type.match('image.*')) {
+                showAlertModal('Invalid File', 'Please select an image file', 'OK');
+                return;
+            }
+
+            if (file.size > 5 * 1024 * 1024) {
+                showAlertModal('File Too Large', 'Image size should be less than 5MB', 'OK');
+                return;
+            }
+
+            currentPhotoFile = file;
+
+            // Preview the image
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                photoPreview.innerHTML = `<img src="${e.target.result}" alt="Profile Preview">`;
+                photoPreview.classList.add('has-image');
+                removePhotoBtn.style.display = 'block';
+            };
+            reader.readAsDataURL(file);
+        }
+
+        // Handle file selection from gallery
+        photoFileInput.addEventListener('change', function(e) {
+            if (e.target.files && e.target.files[0]) {
+                handleFileSelection(e.target.files[0]);
             }
         });
+
+        // Handle file selection from native camera fallback
+        if (cameraFileInput) {
+            cameraFileInput.addEventListener('change', function(e) {
+                if (e.target.files && e.target.files[0]) {
+                    handleFileSelection(e.target.files[0]);
+                }
+            });
+        }
 
         // Helper function to check if API is reachable
         // NOTE: "reachable" means the browser got *any* HTTP response.
@@ -3761,9 +3959,12 @@ document.addEventListener('DOMContentLoaded', function() {
 
         // Reset photo preview
         function resetPhotoPreview() {
+            stopCameraStream();
+            if (cameraModal) cameraModal.classList.remove('active');
             photoPreview.innerHTML = '<i class="fas fa-user"></i>';
             photoPreview.classList.remove('has-image');
             photoFileInput.value = '';
+            if (cameraFileInput) cameraFileInput.value = '';
             currentPhotoFile = null;
             removePhotoBtn.style.display = 'none';
         }
